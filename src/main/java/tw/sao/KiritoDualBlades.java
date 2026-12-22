@@ -107,6 +107,7 @@ public class KiritoDualBlades extends JavaPlugin implements Listener {
                 .animation(ItemUseAnimation.BLOCK)
                 .hasConsumeParticles(false)
                 .build());
+        sword.setData(DataComponentTypes.ENCHANTMENT_GLINT_OVERRIDE, false);
         return sword;
     }
 
@@ -123,6 +124,7 @@ public class KiritoDualBlades extends JavaPlugin implements Listener {
         meta.getPersistentDataContainer().set(swordKey, PersistentDataType.STRING, "dark_repulser");
         applyMaxEnchantments(meta);
         sword.setItemMeta(meta);
+                sword.setData(DataComponentTypes.ENCHANTMENT_GLINT_OVERRIDE, false);
         return sword;
     }
 
