@@ -473,7 +473,6 @@ off = player.getInventory().getItemInOffHand();
                         off.setData(DataComponentTypes.CUSTOM_MODEL_DATA, CustomModelData.customModelData().addFloat(targetModel).build());
                     }
 
-}
 if (blocking) {
 Location eye = player.getEyeLocation();
 Vector dir = eye.getDirection().normalize();
