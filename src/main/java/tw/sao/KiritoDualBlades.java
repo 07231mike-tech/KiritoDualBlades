@@ -1,5 +1,10 @@
 package tw.sao;
-
+import net.kyori.adventure.resource.ResourcePackInfo;
+import net.kyori.adventure.resource.ResourcePackRequest;
+import org.bukkit.event.player.PlayerJoinEvent;
+import java.io.InputStream;
+import java.net.URI;
+import java.security.MessageDigest;
 import io.papermc.paper.datacomponent.DataComponentTypes;
 import io.papermc.paper.datacomponent.item.Consumable;
 import io.papermc.paper.datacomponent.item.consumable.ItemUseAnimation;
@@ -201,6 +206,45 @@ public class KiritoDualBlades extends JavaPlugin implements Listener {
     @EventHandler
     public void onQuit(PlayerQuitEvent event) {
         deactivateDualWield(event.getPlayer());
+    }
+    // 自動從你的 GitHub 倉庫下載最新材質包（注意網址要拼完整）
+    private static final String PACK_URL = "https://raw.githubusercontent.com/07231mike-tech/KiritoDualBlades/main/KiritoPack.zip";
+
+    @EventHandler
+    public void onPlayerJoin(PlayerJoinEvent event) {
+        Player player = event.getPlayer();
+        Bukkit.getScheduler().runTaskAsynchronously(this, () -> {
+            try {
+                URI uri = URI.create(PACK_URL);
+                MessageDigest digest = MessageDigest.getInstance("SHA-1");
+                try (InputStream in = uri.toURL().openStream()) {
+                    byte[] buffer = new byte[8192];
+                    int read;
+                    while ((read = in.read(buffer)) != -1) {
+                        digest.update(buffer, 0, read);
+                    }
+                }
+                StringBuilder hex = new StringBuilder();
+                for (byte b : digest.digest()) {
+                    hex.append(String.format("%02x", b));
+                }
+
+                ResourcePackInfo packInfo = ResourcePackInfo.resourcePackInfo()
+                        .uri(uri)
+                        .hash(hex.toString())
+                        .build();
+
+                ResourcePackRequest request = ResourcePackRequest.resourcePackRequest()
+                        .packs(packInfo)
+                        .prompt(Component.text("載入《刀劍神域》桐人雙劍專屬材質包以顯示黑劍與藍劍！", NamedTextColor.AQUA))
+                        .required(false)
+                        .build();
+
+                Bukkit.getScheduler().runTask(this, () -> player.sendResourcePack(request));
+            } catch (Exception e) {
+                getLogger().warning("無法取得線上材質包，請確認 GitHub 倉庫為 Public 且已產生 KiritoPack.zip");
+            }
+        });
     }
 
     // 揮空左鍵時：主手揮動後 0.15 秒（3 ticks），副手藍劍獨立揮砍一次
