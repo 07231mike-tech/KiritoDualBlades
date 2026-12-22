@@ -174,42 +174,7 @@ public class KiritoDualBlades extends JavaPlugin implements Listener {
         }
     }
 
-    @EventHandler
-    public void onPlayerJoin(PlayerJoinEvent event) {
-        Player player = event.getPlayer();
-        Bukkit.getScheduler().runTaskAsynchronously(this, () -> {
-            try {
-                URI uri = URI.create(PACK_URL);
-                MessageDigest digest = MessageDigest.getInstance("SHA-1");
-                try (InputStream in = uri.toURL().openStream()) {
-                    byte[] buffer = new byte[8192];
-                    int read;
-                    while ((read = in.read(buffer)) != -1) {
-                        digest.update(buffer, 0, read);
-                    }
-                }
-                StringBuilder hex = new StringBuilder();
-                for (byte b : digest.digest()) {
-                    hex.append(String.format("%02x", b));
-                }
 
-                ResourcePackInfo packInfo = ResourcePackInfo.resourcePackInfo()
-                        .uri(uri)
-                        .hash(hex.toString())
-                        .build();
-
-                ResourcePackRequest request = ResourcePackRequest.resourcePackRequest()
-                        .packs(packInfo)
-                        .prompt(Component.text("載入《刀劍神域》桐人雙劍專屬材質包以顯示黑劍與藍劍！", NamedTextColor.AQUA))
-                        .required(false)
-                        .build();
-
-                Bukkit.getScheduler().runTask(this, () -> player.sendResourcePacks(request));
-            } catch (Exception e) {
-                getLogger().warning("無法取得線上材質包，請確認 GitHub 倉庫為 Public 且已產生 KiritoPack.zip");
-            }
-        });
-    }
 
     @EventHandler
     public void onItemHeld(PlayerItemHeldEvent event) {
