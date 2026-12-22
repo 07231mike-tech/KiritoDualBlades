@@ -1,6 +1,7 @@
 package tw.sao;
 
 import io.papermc.paper.datacomponent.DataComponentTypes;
+import io.papermc.paper.datacomponent.item.CustomModelData;
 import io.papermc.paper.datacomponent.item.Consumable;
 import io.papermc.paper.datacomponent.item.consumable.ItemUseAnimation;
 import net.kyori.adventure.resource.ResourcePackInfo;
@@ -101,12 +102,12 @@ public class KiritoDualBlades extends JavaPlugin implements Listener {
                 Component.text("右鍵按住：雙劍交叉格擋防禦", NamedTextColor.YELLOW).decoration(TextDecoration.ITALIC, false),
                 Component.text("蹲下 + 右鍵：發動《星爆氣流斬》16 連斬", NamedTextColor.LIGHT_PURPLE).decoration(TextDecoration.ITALIC, false)
         ));
-        meta.setCustomModelData(ELUCIDATOR_MODEL_DATA);
+
         meta.setUnbreakable(true);
         meta.getPersistentDataContainer().set(swordKey, PersistentDataType.STRING, "elucidator");
         applyMaxEnchantments(meta);
         sword.setItemMeta(meta);
-
+        sword.setData(DataComponentTypes.CUSTOM_MODEL_DATA, CustomModelData.customModelData().addFloat(1001f).build());
         sword.setData(DataComponentTypes.CONSUMABLE, Consumable.consumable()
                 .consumeSeconds(72000f)
                 .animation(ItemUseAnimation.BLOCK)
@@ -124,11 +125,12 @@ public class KiritoDualBlades extends JavaPlugin implements Listener {
         meta.lore(List.of(
                 Component.text("《二刀流》副手藍劍", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false)
         ));
-        meta.setCustomModelData(blockingPose ? DARK_REPULSER_BLOCK_MODEL_DATA : DARK_REPULSER_MODEL_DATA);
+
         meta.setUnbreakable(true);
         meta.getPersistentDataContainer().set(swordKey, PersistentDataType.STRING, "dark_repulser");
         applyMaxEnchantments(meta);
         sword.setItemMeta(meta);
+        sword.setData(DataComponentTypes.CUSTOM_MODEL_DATA, CustomModelData.customModelData().addFloat(blockingPose ? 1003f : 1002f).build());
         sword.setData(DataComponentTypes.ENCHANTMENT_GLINT_OVERRIDE, false);
         return sword;
     }
@@ -464,13 +466,13 @@ if (!isBlade(off, "dark_repulser")) {
 activateDualWield(player);
 off = player.getInventory().getItemInOffHand();
 }
-boolean blocking = isActivelyBlocking(player);
-int targetModel = blocking ? DARK_REPULSER_BLOCK_MODEL_DATA : DARK_REPULSER_MODEL_DATA;
-if (off.hasItemMeta() && off.getItemMeta().hasCustomModelData()
-&& off.getItemMeta().getCustomModelData() != targetModel) {
-ItemMeta meta = off.getItemMeta();
-meta.setCustomModelData(targetModel);
-off.setItemMeta(meta);
+                    boolean blocking = isActivelyBlocking(player);
+                    float targetModel = blocking ? 1003f : 1002f;
+                    CustomModelData cmd = off.getData(DataComponentTypes.CUSTOM_MODEL_DATA);
+                    if (cmd == null || cmd.floats().isEmpty() || cmd.floats().get(0) != targetModel) {
+                        off.setData(DataComponentTypes.CUSTOM_MODEL_DATA, CustomModelData.customModelData().addFloat(targetModel).build());
+                    }
+
 }
 if (blocking) {
 Location eye = player.getEyeLocation();
