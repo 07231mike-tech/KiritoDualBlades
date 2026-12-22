@@ -1,0 +1,296 @@
+package tw.sao;
+
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.format.TextDecoration;
+import org.bukkit.Bukkit;
+import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
+import org.bukkit.Particle;
+import org.bukkit.Sound;
+import org.bukkit.command.Command;
+import org.bukkit.command.CommandSender;
+import org.bukkit.enchantments.Enchantment;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Player;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.Listener;
+import org.bukkit.event.block.Action;
+import org.bukkit.event.entity.EntityDamageByEntityEvent;
+import org.bukkit.event.entity.EntityDamageEvent;
+import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.player.PlayerDropItemEvent;
+import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.player.PlayerItemHeldEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.event.player.PlayerSwapHandItemsEvent;
+import org.bukkit.inventory.EquipmentSlot;
+import org.bukkit.inventory.ItemFlag;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.persistence.PersistentDataType;
+import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.scheduler.BukkitRunnable;
+import org.bukkit.util.Vector;
+
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+public class KiritoDualBlades extends JavaPlugin implements Listener {
+
+    private NamespacedKey swordKey;
+    private final Map<UUID, ItemStack> savedOffhand = new HashMap<>();
+    private final Map<UUID, Boolean> nextOffhandAttack = new HashMap<>();
+    private final Map<UUID, Long> blockingUntil = new HashMap<>();
+
+    public static final int ELUCIDATOR_MODEL_DATA = 1001;
+    public static final int DARK_REPULSER_MODEL_DATA = 1002;
+
+    @Override
+    public void onEnable() {
+        swordKey = new NamespacedKey(this, "kirito_blade");
+        getServer().getPluginManager().registerEvents(this, this);
+        startParticleTask();
+    }
+
+    @Override
+    public void onDisable() {
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            deactivateDualWield(player);
+        }
+    }
+
+    @Override
+    public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
+        if (command.getName().equalsIgnoreCase("kirito")) {
+            if (sender instanceof Player player) {
+                player.getInventory().addItem(createElucidator());
+                player.sendMessage(Component.text("已獲得【闡釋者 & 逐暗者】雙劍！手持即可啟動二刀流。", NamedTextColor.AQUA));
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public ItemStack createElucidator() {
+        ItemStack sword = new ItemStack(Material.NETHERITE_SWORD);
+        ItemMeta meta = sword.getItemMeta();
+        meta.displayName(Component.text("闡釋者 Elucidator", NamedTextColor.DARK_PURPLE)
+                .decoration(TextDecoration.ITALIC, false).decorate(TextDecoration.BOLD));
+        meta.lore(List.of(
+                Component.text("《二刀流》主手黑劍", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
+                Component.text("手持自動喚出副手「逐暗者」", NamedTextColor.AQUA).decoration(TextDecoration.ITALIC, false),
+                Component.text("右鍵：雙劍格擋防禦", NamedTextColor.YELLOW).decoration(TextDecoration.ITALIC, false)
+        ));
+        meta.setCustomModelData(ELUCIDATOR_MODEL_DATA);
+        meta.setUnbreakable(true);
+        meta.getPersistentDataContainer().set(swordKey, PersistentDataType.STRING, "elucidator");
+        applyMaxEnchantments(meta);
+        sword.setItemMeta(meta);
+        return sword;
+    }
+
+    public ItemStack createDarkRepulser() {
+        ItemStack sword = new ItemStack(Material.DIAMOND_SWORD);
+        ItemMeta meta = sword.getItemMeta();
+        meta.displayName(Component.text("逐暗者 Dark Repulser", NamedTextColor.AQUA)
+                .decoration(TextDecoration.ITALIC, false).decorate(TextDecoration.BOLD));
+        meta.lore(List.of(
+                Component.text("《二刀流》副手藍劍", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false)
+        ));
+        meta.setCustomModelData(DARK_REPULSER_MODEL_DATA);
+        meta.setUnbreakable(true);
+        meta.getPersistentDataContainer().set(swordKey, PersistentDataType.STRING, "dark_repulser");
+        applyMaxEnchantments(meta);
+        sword.setItemMeta(meta);
+        return sword;
+    }
+
+    private void applyMaxEnchantments(ItemMeta meta) {
+        meta.addEnchant(Enchantment.SHARPNESS, 10, true);
+        meta.addEnchant(Enchantment.SWEEPING_EDGE, 3, true);
+        meta.addEnchant(Enchantment.KNOCKBACK, 2, true);
+        meta.addEnchant(Enchantment.FIRE_ASPECT, 2, true);
+        meta.addEnchant(Enchantment.LOOTING, 3, true);
+        meta.addEnchant(Enchantment.UNBREAKING, 3, true);
+        meta.addEnchant(Enchantment.MENDING, 1, true);
+        meta.addItemFlags(ItemFlag.HIDE_UNBREAKABLE);
+    }
+
+    private boolean isBlade(ItemStack item, String type) {
+        if (item == null || !item.hasItemMeta()) {
+            return false;
+        }
+        String val = item.getItemMeta().getPersistentDataContainer().get(swordKey, PersistentDataType.STRING);
+        return type.equals(val);
+    }
+    private void activateDualWield(Player player) {
+        UUID uuid = player.getUniqueId();
+        ItemStack currentOffhand = player.getInventory().getItemInOffHand();
+        if (!isBlade(currentOffhand, "dark_repulser")) {
+            if (currentOffhand.getType() != Material.AIR) {
+                savedOffhand.put(uuid, currentOffhand.clone());
+            }
+            player.getInventory().setItemInOffHand(createDarkRepulser());
+            player.playSound(player.getLocation(), Sound.ITEM_ARMOR_EQUIP_DIAMOND, 1.0f, 1.2f);
+        }
+    }
+
+    private void deactivateDualWield(Player player) {
+        UUID uuid = player.getUniqueId();
+        ItemStack currentOffhand = player.getInventory().getItemInOffHand();
+        if (isBlade(currentOffhand, "dark_repulser")) {
+            ItemStack restored = savedOffhand.remove(uuid);
+            player.getInventory().setItemInOffHand(restored != null ? restored : new ItemStack(Material.AIR));
+        }
+        blockingUntil.remove(uuid);
+    }
+
+    @EventHandler
+    public void onItemHeld(PlayerItemHeldEvent event) {
+        Player player = event.getPlayer();
+        Bukkit.getScheduler().runTask(this, () -> {
+            ItemStack main = player.getInventory().getItemInMainHand();
+            if (isBlade(main, "elucidator")) {
+                activateDualWield(player);
+            } else {
+                deactivateDualWield(player);
+            }
+        });
+    }
+
+    @EventHandler
+    public void onInventoryClick(InventoryClickEvent event) {
+        if (isBlade(event.getCurrentItem(), "dark_repulser") || isBlade(event.getCursor(), "dark_repulser")) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler
+    public void onSwapHand(PlayerSwapHandItemsEvent event) {
+        if (isBlade(event.getMainHandItem(), "elucidator") || isBlade(event.getOffHandItem(), "dark_repulser")) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler
+    public void onDrop(PlayerDropItemEvent event) {
+        ItemStack dropped = event.getItemDrop().getItemStack();
+        if (isBlade(dropped, "dark_repulser")) {
+            event.setCancelled(true);
+        } else if (isBlade(dropped, "elucidator")) {
+            deactivateDualWield(event.getPlayer());
+        }
+    }
+
+    @EventHandler
+    public void onQuit(PlayerQuitEvent event) {
+        deactivateDualWield(event.getPlayer());
+    }
+
+    @EventHandler
+    public void onAttack(EntityDamageByEntityEvent event) {
+        if (!(event.getDamager() instanceof Player player)) {
+            return;
+        }
+        ItemStack main = player.getInventory().getItemInMainHand();
+        ItemStack off = player.getInventory().getItemInOffHand();
+
+        if (!isBlade(main, "elucidator") || !isBlade(off, "dark_repulser")) {
+            return;
+        }
+
+        UUID uuid = player.getUniqueId();
+        boolean useOffhand = nextOffhandAttack.getOrDefault(uuid, false);
+        Entity target = event.getEntity();
+        Location loc = target.getLocation().add(0, 1.0, 0);
+
+        if (useOffhand) {
+            player.swingOffHand();
+            player.getWorld().spawnParticle(Particle.SOUL_FIRE_FLAME, loc, 18, 0.4, 0.4, 0.4, 0.05);
+            player.getWorld().playSound(loc, Sound.ENTITY_PLAYER_ATTACK_SWEEP, 1.0f, 1.4f);
+            event.setDamage(event.getDamage() * 0.95);
+        } else {
+            player.getWorld().spawnParticle(Particle.DRAGON_BREATH, loc, 18, 0.4, 0.4, 0.4, 0.03);
+            player.getWorld().playSound(loc, Sound.ENTITY_PLAYER_ATTACK_STRONG, 1.0f, 0.9f);
+        }
+
+        nextOffhandAttack.put(uuid, !useOffhand);
+    }
+
+    @EventHandler
+    public void onRightClick(PlayerInteractEvent event) {
+        if (event.getHand() != EquipmentSlot.HAND) {
+            return;
+        }
+        if (event.getAction() != Action.RIGHT_CLICK_AIR && event.getAction() != Action.RIGHT_CLICK_BLOCK) {
+            return;
+        }
+
+        Player player = event.getPlayer();
+        if (!isBlade(player.getInventory().getItemInMainHand(), "elucidator")) {
+            return;
+        }
+
+        blockingUntil.put(player.getUniqueId(), System.currentTimeMillis() + 400L);
+
+        Location eye = player.getEyeLocation();
+        Vector dir = eye.getDirection().normalize();
+        Location shieldLoc = eye.add(dir.multiply(1.2));
+        player.getWorld().spawnParticle(Particle.END_ROD, shieldLoc, 6, 0.3, 0.3, 0.3, 0.01);
+        player.getWorld().spawnParticle(Particle.SOUL_FIRE_FLAME, shieldLoc, 4, 0.25, 0.25, 0.25, 0.01);
+    }
+
+    @EventHandler
+    public void onPlayerDamaged(EntityDamageEvent event) {
+        if (!(event.getEntity() instanceof Player player)) {
+            return;
+        }
+        Long until = blockingUntil.get(player.getUniqueId());
+        if (until != null && System.currentTimeMillis() < until) {
+            event.setDamage(event.getDamage() * 0.2);
+            player.getWorld().playSound(player.getLocation(), Sound.ITEM_SHIELD_BLOCK, 1.0f, 1.3f);
+            player.getWorld().spawnParticle(Particle.CRIT, player.getLocation().add(0, 1.2, 0), 15, 0.4, 0.4, 0.4, 0.1);
+
+            if (event instanceof EntityDamageByEntityEvent byEntity) {
+                if (byEntity.getDamager() instanceof LivingEntity attacker) {
+                    Vector knockback = attacker.getLocation().toVector().subtract(player.getLocation().toVector()).normalize().multiply(0.5);
+                    attacker.setVelocity(knockback.setY(0.2));
+                }
+            }
+        }
+    }
+
+    private void startParticleTask() {
+        new BukkitRunnable() {
+            double angle = 0;
+
+            @Override
+            public void run() {
+                angle += Math.PI / 8;
+                for (Player player : Bukkit.getOnlinePlayers()) {
+                    ItemStack main = player.getInventory().getItemInMainHand();
+                    if (!isBlade(main, "elucidator")) {
+                        continue;
+                    }
+
+                    if (!isBlade(player.getInventory().getItemInOffHand(), "dark_repulser")) {
+                        activateDualWield(player);
+                    }
+
+                    Location base = player.getLocation().add(0, 1.0, 0);
+                    double radius = 0.85;
+                    double x1 = Math.cos(angle) * radius;
+                    double z1 = Math.sin(angle) * radius;
+
+                    player.getWorld().spawnParticle(Particle.SOUL_FIRE_FLAME, base.clone().add(x1, 0.2, z1), 1, 0, 0, 0, 0);
+                    player.getWorld().spawnParticle(Particle.DRAGON_BREATH, base.clone().add(-x1, -0.2, -z1), 1, 0, 0, 0, 0);
+                }
+            }
+        }.runTaskTimer(this, 0L, 2L);
+    }
+}
