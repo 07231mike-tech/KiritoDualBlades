@@ -62,7 +62,7 @@ public class KiritoDualBlades extends JavaPlugin implements Listener {
     public static final int DARK_REPULSER_MODEL_DATA = 1002;
     public static final int DARK_REPULSER_BLOCK_MODEL_DATA = 1003;
 
-    private static final String PACK_URL = "https://raw.githubusercontent.com• /07231mike-tech/KiritoDualBlades/main/KiritoPack.zip";
+    private static final String PACK_URL = "https://raw.githubusercontent.com•/07231mike-tech/KiritoDualBlades/main/KiritoPack.zip";
 
     @Override
     public void onEnable() {
