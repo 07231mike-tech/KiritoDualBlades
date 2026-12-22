@@ -240,7 +240,7 @@ public class KiritoDualBlades extends JavaPlugin implements Listener {
                         .required(false)
                         .build();
 
-                Bukkit.getScheduler().runTask(this, () -> player.sendResourcePack(request));
+                Bukkit.getScheduler().runTask(this, () -> player.sendResourcePacks(request));
             } catch (Exception e) {
                 getLogger().warning("無法取得線上材質包，請確認 GitHub 倉庫為 Public 且已產生 KiritoPack.zip");
             }
