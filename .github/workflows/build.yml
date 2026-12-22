@@ -3,7 +3,12 @@ name: Build Paper Plugin
 on:
   push:
     branches: [ "main", "master" ]
+    paths-ignore:
+      - 'KiritoPack.zip'
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -12,6 +17,19 @@ jobs:
     steps:
       - name: 檢出程式碼
         uses: actions/checkout@v4
+
+      - name: 自動打包材質包 ZIP
+        run: |
+          cd resourcepack
+          zip -r ../KiritoPack.zip .
+
+      - name: 將最新材質包推送回倉庫供伺服器自動下載
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@https://github.com"
+          git add KiritoPack.zip
+          git commit -m "Auto update KiritoPack.zip" || exit 0
+          git push
 
       - name: 設定 Java 25
         uses: actions/setup-java@v4
@@ -28,3 +46,4 @@ jobs:
         with:
           name: KiritoDualBlades-Plugin
           path: target/KiritoDualBlades-*.jar
+
