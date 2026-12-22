@@ -1,0 +1,8 @@
+name: KiritoDualBlades
+version: '1.0.0'
+main: tw.sao.KiritoDualBlades
+api-version: '26.3'
+commands:
+  kirito:
+    description: 取得桐人雙劍
+    permission: kirito.use
