@@ -39,18 +39,21 @@ import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.util.Vector;
 
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 public class KiritoDualBlades extends JavaPlugin implements Listener {
 
     private NamespacedKey swordKey;
     private final Map<UUID, ItemStack> savedOffhand = new HashMap<>();
-    private final Map<UUID, Boolean> nextOffhandAttack = new HashMap<>();
+    private final Set<UUID> offhandComboLock = new HashSet<>();
 
-    public static final int ELUCIDATOR_MODEL_DATA = 1001;
-    public static final int DARK_REPULSER_MODEL_DATA = 1002;
+    public static final int ELUCIDATOR_MODEL_DATA = 1001;          // 主手黑劍
+    public static final int DARK_REPULSER_MODEL_DATA = 1002;       // 副手藍劍（平時）
+    public static final int DARK_REPULSER_BLOCK_MODEL_DATA = 1003; // 副手藍劍（格擋交叉角度）
 
     @Override
     public void onEnable() {
@@ -85,8 +88,8 @@ public class KiritoDualBlades extends JavaPlugin implements Listener {
                 .decoration(TextDecoration.ITALIC, false).decorate(TextDecoration.BOLD));
         meta.lore(List.of(
                 Component.text("《二刀流》主手黑劍", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
-                Component.text("左鍵：左右雙劍交替斬擊", NamedTextColor.AQUA).decoration(TextDecoration.ITALIC, false),
-                Component.text("右鍵按住：舉劍格擋防禦", NamedTextColor.YELLOW).decoration(TextDecoration.ITALIC, false)
+                Component.text("左鍵：黑劍斬擊 + 副手藍劍追擊二連斬", NamedTextColor.AQUA).decoration(TextDecoration.ITALIC, false),
+                Component.text("右鍵按住：雙劍交叉格擋防禦", NamedTextColor.YELLOW).decoration(TextDecoration.ITALIC, false)
         ));
         meta.setCustomModelData(ELUCIDATOR_MODEL_DATA);
         meta.setUnbreakable(true);
@@ -94,7 +97,6 @@ public class KiritoDualBlades extends JavaPlugin implements Listener {
         applyMaxEnchantments(meta);
         sword.setItemMeta(meta);
 
-        // 賦予原版舉劍格擋動作（按住右鍵持續舉劍）
         sword.setData(DataComponentTypes.CONSUMABLE, Consumable.consumable()
                 .consumeSeconds(72000f)
                 .animation(ItemUseAnimation.BLOCK)
@@ -103,7 +105,7 @@ public class KiritoDualBlades extends JavaPlugin implements Listener {
         return sword;
     }
 
-    public ItemStack createDarkRepulser() {
+    public ItemStack createDarkRepulser(boolean blockingPose) {
         ItemStack sword = new ItemStack(Material.DIAMOND_SWORD);
         ItemMeta meta = sword.getItemMeta();
         meta.displayName(Component.text("逐暗者 Dark Repulser", NamedTextColor.AQUA)
@@ -111,18 +113,11 @@ public class KiritoDualBlades extends JavaPlugin implements Listener {
         meta.lore(List.of(
                 Component.text("《二刀流》副手藍劍", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false)
         ));
-        meta.setCustomModelData(DARK_REPULSER_MODEL_DATA);
+        meta.setCustomModelData(blockingPose ? DARK_REPULSER_BLOCK_MODEL_DATA : DARK_REPULSER_MODEL_DATA);
         meta.setUnbreakable(true);
         meta.getPersistentDataContainer().set(swordKey, PersistentDataType.STRING, "dark_repulser");
         applyMaxEnchantments(meta);
         sword.setItemMeta(meta);
-
-        // 副手同樣加上舉劍格擋動作，形成雙劍交叉防禦視覺
-        sword.setData(DataComponentTypes.CONSUMABLE, Consumable.consumable()
-                .consumeSeconds(72000f)
-                .animation(ItemUseAnimation.BLOCK)
-                .hasConsumeParticles(false)
-                .build());
         return sword;
     }
 
@@ -144,6 +139,7 @@ public class KiritoDualBlades extends JavaPlugin implements Listener {
         String val = item.getItemMeta().getPersistentDataContainer().get(swordKey, PersistentDataType.STRING);
         return type.equals(val);
     }
+
     private void activateDualWield(Player player) {
         UUID uuid = player.getUniqueId();
         ItemStack currentOffhand = player.getInventory().getItemInOffHand();
@@ -151,7 +147,7 @@ public class KiritoDualBlades extends JavaPlugin implements Listener {
             if (currentOffhand.getType() != Material.AIR) {
                 savedOffhand.put(uuid, currentOffhand.clone());
             }
-            player.getInventory().setItemInOffHand(createDarkRepulser());
+            player.getInventory().setItemInOffHand(createDarkRepulser(false));
             player.playSound(player.getLocation(), Sound.ITEM_ARMOR_EQUIP_DIAMOND, 1.0f, 1.2f);
         }
     }
@@ -207,7 +203,7 @@ public class KiritoDualBlades extends JavaPlugin implements Listener {
         deactivateDualWield(event.getPlayer());
     }
 
-    // 揮空左鍵時也觸發左右手輪流揮劍動作
+    // 揮空左鍵時：主手揮動後 0.15 秒（3 ticks），副手藍劍獨立揮砍一次
     @EventHandler
     public void onSwingAir(PlayerInteractEvent event) {
         if (event.getHand() != EquipmentSlot.HAND) {
@@ -221,57 +217,77 @@ public class KiritoDualBlades extends JavaPlugin implements Listener {
             return;
         }
 
-        UUID uuid = player.getUniqueId();
-        boolean useOffhand = nextOffhandAttack.getOrDefault(uuid, false);
-        if (useOffhand) {
-            Bukkit.getScheduler().runTaskLater(this, player::swingOffHand, 1L);
-            player.getWorld().playSound(player.getLocation(), Sound.ENTITY_PLAYER_ATTACK_SWEEP, 0.8f, 1.5f);
-        }
-        nextOffhandAttack.put(uuid, !useOffhand);
+        Bukkit.getScheduler().runTaskLater(this, () -> {
+            if (player.isOnline() && isBlade(player.getInventory().getItemInOffHand(), "dark_repulser")) {
+                player.swingOffHand();
+                player.getWorld().playSound(player.getLocation(), Sound.ENTITY_PLAYER_ATTACK_SWEEP, 0.9f, 1.5f);
+            }
+        }, 3L);
     }
 
-    // 命中實體時左右手交替攻擊 + 延遲 1 tick 播放副手揮砍動畫
+    // 命中實體時：主手黑劍先砍，3 ticks 後副手藍劍獨立揮砍並造成第二段傷害！
     @EventHandler
     public void onAttack(EntityDamageByEntityEvent event) {
         if (!(event.getDamager() instanceof Player player)) {
             return;
         }
+        UUID uuid = player.getUniqueId();
+
+        // 若是副手追擊造成的傷害，直接放行避免無限迴圈
+        if (offhandComboLock.contains(uuid)) {
+            return;
+        }
+
         ItemStack main = player.getInventory().getItemInMainHand();
         ItemStack off = player.getInventory().getItemInOffHand();
-
         if (!isBlade(main, "elucidator") || !isBlade(off, "dark_repulser")) {
             return;
         }
 
-        UUID uuid = player.getUniqueId();
-        boolean useOffhand = nextOffhandAttack.getOrDefault(uuid, false);
         Entity target = event.getEntity();
         Location loc = target.getLocation().add(0, 1.0, 0);
 
-        if (useOffhand) {
-            // 延遲 1 tick 觸發副手揮動，避免與主手揮動重疊而被蓋掉
-            Bukkit.getScheduler().runTaskLater(this, player::swingOffHand, 1L);
-            player.getWorld().spawnParticle(Particle.SOUL_FIRE_FLAME, loc, 20, 0.4, 0.4, 0.4, 0.05);
-            player.getWorld().playSound(loc, Sound.ENTITY_PLAYER_ATTACK_SWEEP, 1.0f, 1.4f);
-            event.setDamage(event.getDamage() * 0.95);
-        } else {
-            player.getWorld().spawnParticle(Particle.DRAGON_BREATH, loc, 20, 0.4, 0.4, 0.4, 0.03);
-            player.getWorld().playSound(loc, Sound.ENTITY_PLAYER_ATTACK_STRONG, 1.0f, 0.9f);
-        }
+        // 第一擊：主手黑劍特效
+        player.getWorld().spawnParticle(Particle.DRAGON_BREATH, loc, 18, 0.4, 0.4, 0.4, 0.03);
+        player.getWorld().playSound(loc, Sound.ENTITY_PLAYER_ATTACK_STRONG, 1.0f, 0.9f);
 
-        nextOffhandAttack.put(uuid, !useOffhand);
+        double secondHitDamage = event.getDamage() * 0.95;
+
+        // 延遲 3 ticks（0.15 秒）發動第二擊：副手藍劍獨立揮刀 + 造成傷害
+        Bukkit.getScheduler().runTaskLater(this, () -> {
+            if (!player.isOnline() || !target.isValid() || target.isDead()) {
+                return;
+            }
+            if (!isBlade(player.getInventory().getItemInOffHand(), "dark_repulser")) {
+                return;
+            }
+
+            // 播放明顯的左手揮砍動畫
+            player.swingOffHand();
+            Location hitLoc = target.getLocation().add(0, 1.0, 0);
+            player.getWorld().spawnParticle(Particle.SOUL_FIRE_FLAME, hitLoc, 22, 0.4, 0.4, 0.4, 0.06);
+            player.getWorld().spawnParticle(Particle.SWEEP_ATTACK, hitLoc, 1, 0, 0, 0, 0);
+            player.getWorld().playSound(hitLoc, Sound.ENTITY_PLAYER_ATTACK_SWEEP, 1.0f, 1.4f);
+
+            if (target instanceof LivingEntity living) {
+                living.setNoDamageTicks(0); // 解除無敵幀，確保副手第二刀一定能打中
+                offhandComboLock.add(uuid);
+                try {
+                    living.damage(secondHitDamage, player);
+                } finally {
+                    offhandComboLock.remove(uuid);
+                }
+            }
+        }, 3L);
     }
 
-    // 偵測玩家是否正在按住右鍵進行「舉劍格擋」
     private boolean isActivelyBlocking(Player player) {
         if (!player.isHandRaised()) {
             return false;
         }
-        ItemStack active = player.getItemInUse();
-        return isBlade(active, "elucidator") || isBlade(active, "dark_repulser");
+        return isBlade(player.getItemInUse(), "elucidator");
     }
 
-    // 格擋狀態下減免 80% 傷害並反彈擊退
     @EventHandler
     public void onPlayerDamaged(EntityDamageEvent event) {
         if (!(event.getEntity() instanceof Player player)) {
@@ -291,7 +307,7 @@ public class KiritoDualBlades extends JavaPlugin implements Listener {
         }
     }
 
-    // 常駐雙劍粒子 + 格擋護盾光效
+    // 定時任務：同步副手格擋交叉姿勢 + 雙劍常駐光軌粒子
     private void startTask() {
         new BukkitRunnable() {
             double angle = 0;
@@ -305,12 +321,24 @@ public class KiritoDualBlades extends JavaPlugin implements Listener {
                         continue;
                     }
 
-                    if (!isBlade(player.getInventory().getItemInOffHand(), "dark_repulser")) {
+                    ItemStack off = player.getInventory().getItemInOffHand();
+                    if (!isBlade(off, "dark_repulser")) {
                         activateDualWield(player);
+                        off = player.getInventory().getItemInOffHand();
                     }
 
-                    // 若正在按住右鍵舉劍格擋，在身前產生防禦光盾粒子
-                    if (isActivelyBlocking(player)) {
+                    boolean blocking = isActivelyBlocking(player);
+                    int targetModel = blocking ? DARK_REPULSER_BLOCK_MODEL_DATA : DARK_REPULSER_MODEL_DATA;
+
+                    // 動態切換副手藍劍的交叉格擋角度模型
+                    if (off.hasItemMeta() && off.getItemMeta().hasCustomModelData()
+                            && off.getItemMeta().getCustomModelData() != targetModel) {
+                        ItemMeta meta = off.getItemMeta();
+                        meta.setCustomModelData(targetModel);
+                        off.setItemMeta(meta);
+                    }
+
+                    if (blocking) {
                         Location eye = player.getEyeLocation();
                         Vector dir = eye.getDirection().normalize();
                         Location shieldLoc = eye.add(dir.multiply(1.1));
@@ -318,7 +346,6 @@ public class KiritoDualBlades extends JavaPlugin implements Listener {
                         player.getWorld().spawnParticle(Particle.SOUL_FIRE_FLAME, shieldLoc, 2, 0.2, 0.2, 0.2, 0.01);
                     }
 
-                    // 腳邊雙色螺旋光軌
                     Location base = player.getLocation().add(0, 1.0, 0);
                     double radius = 0.85;
                     double x1 = Math.cos(angle) * radius;
@@ -331,3 +358,5 @@ public class KiritoDualBlades extends JavaPlugin implements Listener {
         }.runTaskTimer(this, 0L, 2L);
     }
 }
+
+
