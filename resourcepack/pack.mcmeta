@@ -1,6 +1,7 @@
 {
   "pack": {
-    "pack_format": 97,
-    "description": "SAO Kirito Dual Blades"
+    "description": "SAO Kirito Dual Blades",
+    "min_format": [97, 0],
+    "max_format": [97, 1]
   }
 }
